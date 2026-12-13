@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>珊瑚白化模型 Coral Bleaching Model</title>
+<style>
+:root{--bg:#04141d;--panel:#0a2432;--panel2:#0e2f42;--ink:#e6f4f8;--mut:#9dbecb;--acc:#ff8a65;--acc2:#4fc3f7;--line:#1d4459;--good:#81c784;--bad:#ef5350}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;line-height:1.55}
+header{padding:14px 16px 4px;max-width:1100px;margin:auto}
+h1{margin:0;font-size:1.5rem}
+h1 .en{color:var(--acc2);font-size:1rem;font-weight:600}
+.sub{color:var(--mut);margin:6px 0 0;font-size:.92rem}
+.warn{background:#3a2410;border:1px solid #8d5a1d;color:#ffd9a8;border-radius:10px;padding:8px 12px;font-size:.88rem}
+main{max-width:1100px;margin:auto;padding:12px 16px 20px;display:grid;gap:14px}
+.stage{display:grid;grid-template-columns:1.25fr 1fr;gap:14px}
+@media(max-width:820px){.stage{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+.card h2{margin:0 0 8px;font-size:1.02rem}
+.card h2 span{color:var(--mut);font-weight:400;font-size:.85rem}
+canvas{width:100%;height:auto;display:block;border-radius:10px;background:#06202f;touch-action:none}
+button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 14px;font-size:.95rem;cursor:pointer;min-height:44px}
+button:hover{border-color:var(--acc2)}
+button.on{background:var(--acc2);color:#04222f;font-weight:700;border-color:var(--acc2)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:10px 18px}
+.ctl label{display:flex;justify-content:space-between;font-size:.9rem;color:var(--mut);margin-bottom:2px}
+.ctl label b{color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+.readouts{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px}
+.ro{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.ro .k{font-size:.78rem;color:var(--mut)}
+.ro .v{font-size:1.15rem;font-weight:700;font-variant-numeric:tabular-nums}
+.ro .v small{font-size:.75rem;color:var(--mut);font-weight:400}
+.note{color:var(--mut);font-size:.88rem}
+.note b{color:#ffd9a8}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:.85rem;color:var(--mut);margin-top:8px}
+.sw{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:4px}
+footer{max-width:1100px;margin:auto;padding:0 16px 28px;color:var(--mut);font-size:.82rem}
+footer .disc{border-top:1px solid var(--line);padding-top:10px}
+</style>
+</head>
+<body>
+<header>
+<h1>🪸 珊瑚白化模型 <span class="en">Coral Bleaching Model</span></h1>
+<p class="sub">珊瑚靠體內的共生藻（蟲黃藻）行光合作用供食並呈現色彩。海水持續過熱時珊瑚排出共生藻而<b>白化</b>；熱壓力解除得夠快可以復原，太久則死亡。本模型以 NOAA 的「熱度週」（Degree Heating Weeks, DHW）概念累積熱壓力。</p>
+</header>
+<main>
+<p class="warn">⚠️ 這是<b>簡化的教育模型，不是預測</b>：參數為示意值，未校準任何真實礁區，不能用來推斷實際白化事件。</p>
+
+<div class="row" id="presets">
+<button data-preset="control">無暖化對照</button>
+<button data-preset="current" class="on">現況趨勢</button>
+<button data-preset="paris">減緩暖化</button>
+<button data-preset="high">高排放</button>
+</div>
+
+<div class="stage">
+<section class="card">
+<h2>礁區珊瑚群體 <span>— 顏色越白 = 共生藻越少；灰綠 = 已死亡</span></h2>
+<canvas id="reefCanvas" width="640" height="440" aria-label="珊瑚礁群體狀態圖"></canvas>
+<div class="legend" id="speciesLegend"></div>
+<div class="row" style="margin-top:10px">
+<button id="btnPlay">⏸ 暫停</button>
+<button id="btnReset">↺ 重置</button>
+<button id="btnStepYear">⏩ 快轉 1 年</button>
+</div>
+</section>
+<section class="card">
+<h2>時間序列 <span>— 海溫、白化比例與 DHW</span></h2>
+<canvas id="chartCanvas" width="560" height="440" aria-label="海溫與白化比例圖表"></canvas>
+<p class="note">DHW（°C·週）= 過去 12 週內，每日「熱點」（海溫高於歷年最暖月均溫 MMM 的部分，僅計 ≥1°C 的日子）總和 ÷ 7。經驗法則：DHW ≥ 4 開始明顯白化，≥ 8 嚴重白化並出現死亡（NOAA Coral Reef Watch 概念，本模型為簡化版）。</p>
+</section>
+</div>
+
+<section class="card">
+<div class="readouts">
+<div class="ro"><div class="k">模擬時間</div><div class="v" id="stYear">第 0 年</div></div>
+<div class="ro"><div class="k">海表溫度 SST</div><div class="v" id="stSST">—</div></div>
+<div class="ro"><div class="k">熱度週 DHW</div><div class="v" id="stDHW">—</div></div>
+<div class="ro"><div class="k">白化比例（存活中）</div><div class="v" id="stBleached">—</div></div>
+<div class="ro"><div class="k">存活比例</div><div class="v" id="stAlive">—</div></div>
+<div class="ro"><div class="k">平均共生藻密度</div><div class="v" id="stSymbiont">—</div></div>
+</div>
+</section>
+
+<section class="card">
+<h2>情境控制 <span class="note">（調整後自動以新情境重置）</span></h2>
+<div class="controls">
+<div class="ctl"><label>暖化速率 <b id="vWarming">0.20 °C/十年</b></label><input type="range" id="rngWarming" min="0" max="0.5" step="0.01" value="0.2"></div>
+<div class="ctl"><label>海洋熱浪強度 <b id="vHeatI">+1.2 °C</b></label><input type="range" id="rngHeatI" min="0" max="3" step="0.1" value="1.2"></div>
+<div class="ctl"><label>海洋熱浪頻率 <b id="vHeatF">0.4 次/年</b></label><input type="range" id="rngHeatF" min="0" max="1.5" step="0.05" value="0.4"></div>
+<div class="ctl"><label>基礎海溫偏移 <b id="vBase">+0.0 °C</b></label><input type="range" id="rngBase" min="-1" max="2.5" step="0.1" value="0"></div>
+<div class="ctl"><label>播放速度 <b id="vSpeed">30 天/秒</b></label><input type="range" id="rngSpeed" min="1" max="365" step="1" value="30"></div>
+</div>
+<p class="note">模型假設（簡化）：季節海溫為正弦循環（年均 27.0°C、振幅 2.3°C，8 月中達峰，MMM = 29.3°C）；暖化為線性趨勢；海洋熱浪為夏季隨機事件（平滑包絡、持續 2–6 週）；四種珊瑚耐熱性不同（鹿角珊瑚最敏感、腦珊瑚最耐熱），另有 ±0.35°C 的微棲地差異；共生藻流失快、回復慢；長期近乎全白的群體面臨死亡風險；死亡群體在本模型中不復原（忽略幼蟲補充）。真實礁區還受光照、水質、酸化、疾病與適應演化影響，皆未納入。</p>
+</section>
+</main>
+<footer>
+<p class="disc">免責聲明：本頁為教育用途的簡化模擬，不是科學預測或監測產品。DHW 門檻概念參考 NOAA Coral Reef Watch 的公開說明，但所有參數（季節循環、物種耐熱性、流失／回復／死亡速率）均為示意值，未經任何真實礁區資料校準。實際白化風險請以官方監測（如 NOAA Coral Reef Watch、中央氣象署）為準。</p>
+</footer>
+<script>
+"use strict";
+/* ============ core model (pure-ish functions) ============ */
+const MEAN_SST=27.0, SEASON_AMP=2.3, PEAK_DOY=227;   /* mid-August peak */
+const MMM=MEAN_SST+SEASON_AMP;                        /* max monthly mean = 29.3 */
+const DHW_WINDOW_DAYS=84;                             /* 12 weeks */
+const BLEACH_DHW=4, SEVERE_DHW=8;
+const COLS=28, ROWS=18;
+const SPECIES=[
+  {id:"acropora", name:"鹿角珊瑚", latin:"Acropora",  tolerance:-0.35, color:[255,138,101], weight:0.30},
+  {id:"pocillopora",name:"杯形珊瑚",latin:"Pocillopora",tolerance:-0.10,color:[240,98,146], weight:0.25},
+  {id:"porites",  name:"微孔珊瑚", latin:"Porites",   tolerance: 0.30, color:[255,213,79], weight:0.25},
+  {id:"brain",    name:"腦珊瑚",   latin:"Diploria",  tolerance: 0.70, color:[129,199,132],weight:0.20}
+];
+const PRESETS={
+  control:{label:"無暖化對照",warmingPerDecade:0,   heatIntensity:0,   heatFreq:0,   baselineOffset:0},
+  current:{label:"現況趨勢",  warmingPerDecade:0.20,heatIntensity:1.2, heatFreq:0.4, baselineOffset:0},
+  paris:  {label:"減緩暖化",  warmingPerDecade:0.08,heatIntensity:0.9, heatFreq:0.25,baselineOffset:0.2},
+  high:   {label:"高排放",    warmingPerDecade:0.45,heatIntensity:2.4, heatFreq:0.9, baselineOffset:0.4}
+};
+const DEFAULT_PARAMS=Object.assign({seed:20261214},PRESETS.current);
+delete DEFAULT_PARAMS.label;
+
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function clamp(x,a,b){return Math.min(b,Math.max(a,x));}
+
+function seasonalSST(dayOfYear){ /* 0..364 */
+  return MEAN_SST+SEASON_AMP*Math.cos(2*Math.PI*(dayOfYear-PEAK_DOY)/365);
+}
+/* NOAA-style hotspot: degrees above MMM */
+function hotspot(sst,mmm){return sst-(mmm==null?MMM:mmm);}
+/* DHW from an array of daily SSTs: last 84 days, only hotspot>=1 counts, /7 */
+function computeDHW(dailySSTs,mmm){
+  const win=dailySSTs.slice(-DHW_WINDOW_DAYS);
+  let sum=0;
+  for(const s of win){const h=hotspot(s,mmm);if(h>=1)sum+=h;}
+  return sum/7;
+}
+/* Deterministic heatwave schedule: expected `freq` events/year,
+   summer-biased starts, 14-45 day smooth bumps. */
+function generateHeatwaves(years,freq,intensity,rng){
+  const events=[];
+  if(freq<=0||intensity<=0)return events;
+  for(let y=0;y<years;y++){
+    let n=Math.floor(freq);
+    if(rng()<freq-n)n++;
+    for(let i=0;i<n;i++){
+      const startDay=y*365+150+Math.floor(rng()*130);       /* late May - early Oct */
+      const durationDays=14+Math.floor(rng()*32);
+      const peak=intensity*(0.7+rng()*0.6);
+      events.push({startDay,durationDays,peak});
+    }
+  }
+  return events;
+}
+function heatwaveAnomaly(dayIndex,events){
+  let a=0;
+  for(const e of events){
+    const t=(dayIndex-e.startDay)/e.durationDays;
+    if(t>0&&t<1)a+=e.peak*Math.sin(Math.PI*t);
+  }
+  return a;
+}
+function sstOnDay(dayIndex,params,events){
+  const doy=((dayIndex%365)+365)%365;
+  const years=dayIndex/365;
+  return seasonalSST(doy)+params.baselineOffset
+       + (params.warmingPerDecade/10)*years
+       + heatwaveAnomaly(dayIndex,events||[]);
+}
+function pickSpecies(rng){
+  let r=rng();
+  for(let i=0;i<SPECIES.length;i++){r-=SPECIES[i].weight;if(r<=0)return i;}
+  return SPECIES.length-1;
+}
+function createReef(seed,cols,rows){
+  cols=cols||COLS;rows=rows||ROWS;
+  const rng=mulberry32(seed==null?1:seed);
+  const colonies=[];
+  for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){
+    colonies.push({
+      x,y,species:pickSpecies(rng),
+      micro:(rng()*2-1)*0.35,                 /* micro-habitat temp offset */
+      symbiont:0.9+rng()*0.1,                 /* zooxanthellae density 0..1 */
+      alive:true,queue:new Array(DHW_WINDOW_DAYS).fill(0),qHead:0,qSum:0,dhw:0,
+      size:0.65+rng()*0.35,phase:rng()*Math.PI*2
+    });
+  }
+  return colonies;
+}
+/* symbiont target density given accumulated DHW */
+function symbiontTarget(dhw){
+  return clamp(1-Math.max(0,dhw-2)/7,0.02,1);
+}
+function createState(params){
+  params=Object.assign({},DEFAULT_PARAMS,params||{});
+  const rng=mulberry32(params.seed);
+  return {
+    params,day:0,rng,
+    reef:createReef(params.seed+7),
+    heatwaves:generateHeatwaves(80,params.heatFreq,params.heatIntensity,rng),
+    globalQueue:new Array(DHW_WINDOW_DAYS).fill(0),gHead:0,gSum:0,
+    sst:seasonalSST(0)+params.baselineOffset,dhw:0,
+    history:[],maxDHW:0,peakBleached:0
+  };
+}
+function pushQueue(q,head,sum,val){
+  sum-=q[head];q[head]=val;sum+=val;
+  return {head:(head+1)%DHW_WINDOW_DAYS,sum};
+}
+/* Advance one day. sstOverride (optional) forces SST for experiments/tests. */
+function stepDay(st,sstOverride){
+  const sst=sstOverride==null?sstOnDay(st.day,st.params,st.heatwaves):sstOverride;
+  st.sst=sst;
+  const gh=hotspot(sst);
+  const g=pushQueue(st.globalQueue,st.gHead,st.gSum,gh>=1?gh:0);
+  st.gHead=g.head;st.gSum=g.sum;st.dhw=st.gSum/7;
+  if(st.dhw>st.maxDHW)st.maxDHW=st.dhw;
+  for(const c of st.reef){
+    if(!c.alive)continue;
+    const tol=SPECIES[c.species].tolerance;
+    const localSST=sst+c.micro;
+    const h=localSST-(MMM+tol);
+    const p=pushQueue(c.queue,c.qHead,c.qSum,h>=1?h:0);
+    c.qHead=p.head;c.qSum=p.sum;c.dhw=c.qSum/7;
+    const target=symbiontTarget(c.dhw);
+    if(target<c.symbiont){
+      c.symbiont+=(target-c.symbiont)*0.06;             /* fast expulsion */
+    }else{
+      const cool=localSST<MMM+tol+0.5;
+      c.symbiont+=(target-c.symbiont)*(cool?0.008:0.002);/* slow recovery */
+    }
+    c.symbiont=clamp(c.symbiont,0,1);
+    /* mortality hazard when nearly symbiont-free / extreme DHW */
+    let hazard=0;
+    if(c.symbiont<0.2)hazard+=0.004+0.02*(0.2-c.symbiont)/0.2;
+    if(c.dhw>12)hazard+=0.004;
+    if(hazard>0&&st.rng()<hazard){c.alive=false;c.symbiont=0;c.deathDay=st.day;}
+  }
+  st.day++;
+  if(st.day%7===0){
+    const s=reefStats(st.reef);
+    if(s.bleachedFrac>st.peakBleached)st.peakBleached=s.bleachedFrac;
+    st.history.push({year:st.day/365,sst:st.sst,dhw:st.dhw,
+                     bleached:s.bleachedFrac,alive:s.aliveFrac,symbiont:s.avgSymbiont});
+    if(st.history.length>4200)st.history.splice(0,st.history.length-4200);
+  }
+  return st;
+}
+function reefStats(reef){
+  let alive=0,bleached=0,pale=0,symbSum=0;
+  const bySpecies=SPECIES.map(()=>({total:0,alive:0,bleached:0}));
+  for(const c of reef){
+    const bs=bySpecies[c.species];bs.total++;
+    if(c.alive){
+      alive++;symbSum+=c.symbiont;bs.alive++;
+      if(c.symbiont<0.5){bleached++;bs.bleached++;}
+      else if(c.symbiont<0.75)pale++;
+    }
+  }
+  return {
+    total:reef.length,alive,
+    aliveFrac:reef.length?alive/reef.length:0,
+    bleached,bleachedFrac:alive?bleached/alive:0,
+    paleFrac:alive?pale/alive:0,
+    avgSymbiont:alive?symbSum/alive:0,
+    bySpecies:bySpecies.map(b=>({total:b.total,aliveFrac:b.total?b.alive/b.total:0,
+                                  bleachedFrac:b.alive?b.bleached/b.alive:0}))
+  };
+}
+function simulate(params,years){
+  const st=createState(params);
+  const days=Math.round(years*365);
+  let peakBleached=0,minAlive=1;
+  for(let d=0;d<days;d++){
+    stepDay(st);
+    if(d%30===0){const s=reefStats(st.reef);
+      peakBleached=Math.max(peakBleached,s.bleachedFrac);
+      minAlive=Math.min(minAlive,s.aliveFrac);}
+  }
+  const fin=reefStats(st.reef);
+  peakBleached=Math.max(peakBleached,fin.bleachedFrac,st.peakBleached);
+  return {maxDHW:st.maxDHW,peakBleachedFrac:peakBleached,
+          finalAliveFrac:fin.aliveFrac,finalBleachedFrac:fin.bleachedFrac,
+          finalAvgSymbiont:fin.avgSymbiont,state:st};
+}
+function mixColor(rgb,symbiont,alive){
+  if(!alive)return [96,110,92];                       /* algae-covered skeleton */
+  const t=clamp(symbiont,0,1);                        /* 1 = full colour, 0 = white */
+  return rgb.map(v=>Math.round(245+(v-245)*t));
+}
+
+/* ============ UI ============ */
+const $=id=>document.getElementById(id);
+const ui={playing:true,speed:30,params:Object.assign({},DEFAULT_PARAMS),state:null,acc:0};
+function resetSim(params){
+  if(params)ui.params=Object.assign({},ui.params,params);
+  ui.state=createState(ui.params);ui.acc=0;
+  refreshControls();refreshReadouts();
+  return ui.state;
+}
+function refreshControls(){
+  $("rngWarming").value=ui.params.warmingPerDecade;
+  $("rngHeatI").value=ui.params.heatIntensity;
+  $("rngHeatF").value=ui.params.heatFreq;
+  $("rngBase").value=ui.params.baselineOffset;
+  $("vWarming").textContent=ui.params.warmingPerDecade.toFixed(2)+" °C/十年";
+  $("vHeatI").textContent="+"+ui.params.heatIntensity.toFixed(1)+" °C";
+  $("vHeatF").textContent=ui.params.heatFreq.toFixed(2).replace(/0$/,"")+" 次/年";
+  $("vBase").textContent=(ui.params.baselineOffset>=0?"+":"")+ui.params.baselineOffset.toFixed(1)+" °C";
+  $("vSpeed").textContent=ui.speed+" 天/秒";
+}
+function refreshReadouts(){
+  const st=ui.state,s=reefStats(st.reef);
+  const yr=Math.floor(st.day/365),doy=st.day%365;
+  $("stYear").textContent="第 "+yr+" 年 <small>"+(Math.floor(doy/30.4)+1)+" 月</small>";
+  $("stSST").innerHTML=st.sst.toFixed(1)+" <small>°C</small>";
+  $("stDHW").innerHTML=st.dhw.toFixed(1)+" <small>°C·週</small>";
+  $("stDHW").style.color=st.dhw>=SEVERE_DHW?"var(--bad)":st.dhw>=BLEACH_DHW?"var(--acc)":"";
+  $("stBleached").textContent=(s.bleachedFrac*100).toFixed(0)+"%";
+  $("stAlive").textContent=(s.aliveFrac*100).toFixed(0)+"%";
+  $("stSymbiont").textContent=(s.avgSymbiont*100).toFixed(0)+"%";
+  return s;
+}
+function applyPreset(name){
+  const p=PRESETS[name];
+  if(!p)throw new Error("unknown preset: "+name);
+  document.querySelectorAll("[data-preset]").forEach(b=>b.classList.toggle("on",b.dataset.preset===name));
+  const {label,...params}=p;
+  resetSim(params);
+  return ui.params;
+}
+function tickOnce(days){
+  days=days==null?1:days;
+  for(let i=0;i<days;i++)stepDay(ui.state);
+  refreshReadouts();
+  return ui.state;
+}
+function ctxOf(id){try{const c=$(id);return c&&c.getContext?c.getContext("2d"):null;}catch(e){return null;}}
+function drawReef(){
+  const ctx=ctxOf("reefCanvas");if(!ctx)return;
+  const W=640,H=440;
+  const grad=ctx.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0,"#0a3a52");grad.addColorStop(1,"#06202f");
+  ctx.fillStyle=grad;ctx.fillRect(0,0,W,H);
+  /* sandy floor */
+  ctx.fillStyle="rgba(214,188,140,.25)";ctx.fillRect(0,H-26,W,26);
+  const cw=W/COLS,ch=(H-30)/ROWS;
+  for(const c of ui.state.reef){
+    const col=mixColor(SPECIES[c.species].color,c.symbiont,c.alive);
+    const x=(c.x+0.5)*cw,y=(c.y+0.5)*ch;
+    const r=Math.min(cw,ch)*0.46*c.size;
+    ctx.fillStyle="rgb("+col[0]+","+col[1]+","+col[2]+")";
+    /* branching blob: few overlapping circles, deterministic per colony */
+    for(let k=0;k<4;k++){
+      const a=c.phase+k*1.7;
+      ctx.beginPath();
+      ctx.arc(x+Math.cos(a)*r*0.42,y+Math.sin(a)*r*0.42,r*0.62,0,2*Math.PI);
+      ctx.fill();
+    }
+    if(c.alive&&c.symbiont<0.5){
+      ctx.strokeStyle="rgba(255,255,255,.65)";ctx.lineWidth=1;
+      ctx.beginPath();ctx.arc(x,y,r*0.95,0,2*Math.PI);ctx.stroke();
+    }
+  }
+  ctx.fillStyle="rgba(255,255,255,.75)";ctx.font="13px system-ui";ctx.textAlign="left";
+  const st=ui.state;
+  ctx.fillText("第 "+Math.floor(st.day/365)+" 年 · SST "+st.sst.toFixed(1)+"°C · DHW "+st.dhw.toFixed(1),12,20);
+}
+function drawChart(){
+  const ctx=ctxOf("chartCanvas");if(!ctx)return;
+  const W=560,H=440,padL=44,padR=44,padT=26,padB=34;
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle="#06202f";ctx.fillRect(0,0,W,H);
+  const hist=ui.state.history;
+  const maxYear=Math.max(5,ui.state.day/365);
+  const X=y=>padL+(W-padL-padR)*(y/maxYear);
+  const ySST=v=>padT+(H-padT-padB)*(1-(v-23)/(35-23));       /* 23..35 °C */
+  const yPct=v=>padT+(H-padT-padB)*(1-v);                     /* 0..1 */
+  const yDHW=v=>padT+(H-padT-padB)*(1-clamp(v,0,16)/16);     /* 0..16 */
+  ctx.font="12px system-ui";
+  /* gridlines: SST */
+  for(const v of[25,27,29,31,33]){
+    ctx.strokeStyle="rgba(255,255,255,.10)";ctx.beginPath();
+    ctx.moveTo(padL,ySST(v));ctx.lineTo(W-padR,ySST(v));ctx.stroke();
+    ctx.fillStyle="#9dbecb";ctx.textAlign="right";ctx.fillText(v+"°",padL-5,ySST(v)+4);
+  }
+  /* MMM+1 threshold */
+  ctx.strokeStyle="rgba(239,83,80,.7)";ctx.setLineDash([5,5]);
+  ctx.beginPath();ctx.moveTo(padL,ySST(MMM+1));ctx.lineTo(W-padR,ySST(MMM+1));ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle="#ef9a9a";ctx.textAlign="left";
+  ctx.fillText("白化門檻 MMM+1 = "+(MMM+1).toFixed(1)+"°C",padL+6,ySST(MMM+1)-6);
+  /* x axis years */
+  ctx.fillStyle="#9dbecb";ctx.textAlign="center";
+  const step=maxYear>40?10:maxYear>15?5:1;
+  for(let y=0;y<=maxYear;y+=step)ctx.fillText(y+"年",X(y),H-12);
+  function series(get,yFn,color,fill){
+    if(hist.length<2)return;
+    ctx.beginPath();
+    hist.forEach((h,i)=>{const x=X(h.year),y=yFn(get(h));i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+    if(fill){
+      ctx.save();ctx.lineTo(X(hist[hist.length-1].year),yPct(0));ctx.lineTo(X(hist[0].year),yPct(0));
+      ctx.closePath();ctx.fillStyle=fill;ctx.fill();ctx.restore();
+      ctx.beginPath();
+      hist.forEach((h,i)=>{const x=X(h.year),y=yFn(get(h));i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+    }
+    ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();
+  }
+  series(h=>h.bleached,yPct,"#ffffff","rgba(255,255,255,.16)");
+  series(h=>h.dhw,yDHW,"#ffb74d",null);
+  series(h=>h.sst,ySST,"#4fc3f7",null);
+  /* legend */
+  ctx.textAlign="left";ctx.font="13px system-ui";
+  const items=[["#4fc3f7","海溫 SST"],["#ffffff","白化比例"],["#ffb74d","DHW"]];
+  items.forEach((it,i)=>{
+    const x=padL+i*118;
+    ctx.fillStyle=it[0];ctx.fillRect(x,8,16,4);
+    ctx.fillStyle="#e6f4f8";ctx.fillText(it[1],x+21,14);
+  });
+  if(hist.length<2){
+    ctx.fillStyle="#9dbecb";ctx.textAlign="center";
+    ctx.fillText("模擬進行中，曲線將逐漸出現…",W/2,H/2);
+  }
+}
+function draw(){drawReef();drawChart();}
+
+/* legend */
+$("speciesLegend").innerHTML=SPECIES.map(s=>
+  '<span><span class="sw" style="background:rgb('+s.color.join(",")+')"></span>'+
+  s.name+"（耐熱 "+(s.tolerance>=0?"+":"")+s.tolerance.toFixed(2)+"°C）</span>").join("")+
+  '<span><span class="sw" style="background:#f5f5f5"></span>白化</span>'+
+  '<span><span class="sw" style="background:rgb(96,110,92)"></span>死亡</span>';
+
+document.querySelectorAll("[data-preset]").forEach(b=>
+  b.addEventListener("click",()=>applyPreset(b.dataset.preset)));
+$("btnPlay").addEventListener("click",()=>{
+  ui.playing=!ui.playing;
+  $("btnPlay").textContent=ui.playing?"⏸ 暫停":"▶ 播放";
+});
+$("btnReset").addEventListener("click",()=>resetSim());
+$("btnStepYear").addEventListener("click",()=>{tickOnce(365);draw();});
+function slider(id,key,parse){
+  $(id).addEventListener("input",e=>{
+    document.querySelectorAll("[data-preset]").forEach(b=>b.classList.remove("on"));
+    resetSim({[key]:parse(e.target.value)});
+  });
+}
+slider("rngWarming","warmingPerDecade",Number);
+slider("rngHeatI","heatIntensity",Number);
+slider("rngHeatF","heatFreq",Number);
+slider("rngBase","baselineOffset",Number);
+$("rngSpeed").addEventListener("input",e=>{ui.speed=+e.target.value;refreshControls();});
+
+resetSim();draw();
+let lastTs=null;
+function frame(ts){
+  if(lastTs!=null&&ui.playing){
+    ui.acc+=Math.min(0.1,(ts-lastTs)/1000)*ui.speed;
+    const days=Math.floor(ui.acc);
+    if(days>0){ui.acc-=days;tickOnce(days);}
+  }
+  lastTs=ts;draw();
+  if(window.requestAnimationFrame)window.requestAnimationFrame(frame);
+}
+if(window.requestAnimationFrame)window.requestAnimationFrame(frame);
+
+window.__app={ui,state:()=>ui.state,params:()=>ui.params,
+  SPECIES,PRESETS,DEFAULT_PARAMS,MMM,MEAN_SST,SEASON_AMP,PEAK_DOY,
+  DHW_WINDOW_DAYS,BLEACH_DHW,SEVERE_DHW,COLS,ROWS,
+  mulberry32,clamp,seasonalSST,hotspot,computeDHW,generateHeatwaves,
+  heatwaveAnomaly,sstOnDay,createReef,symbiontTarget,createState,stepDay,
+  reefStats,simulate,mixColor,resetSim,applyPreset,tickOnce,refreshReadouts};
+</script>
+</body>
+</html>
