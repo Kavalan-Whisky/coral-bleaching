@@ -1,6 +1,6 @@
 # 珊瑚白化模型 Coral Bleaching Model
 
-線上版：https://kavalan-whisky.github.io/coral-bleaching/
+線上版：https://whiskyboss.github.io/coral-bleaching/
 
 簡化的教育模型：礁區珊瑚群體各自帶有共生藻（蟲黃藻）密度，海表溫度由季節循環＋線性暖化趨勢＋海洋熱浪事件組成，熱壓力以 NOAA 概念的「熱度週」（Degree Heating Weeks, DHW）累積，驅動白化、復原與死亡。
 
